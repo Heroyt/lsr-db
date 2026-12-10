@@ -44,7 +44,8 @@ final class Fluent
 {
     use FetchFunctions;
 
-    private const int ITERATOR_CHUNK_SIZE = 5;
+    /** Rows per query (and per cache entry) of the cached fetchIterator*() paging. */
+    private const int ITERATOR_CHUNK_SIZE = 1000;
     private const string DEFAULT_CACHE_EXPIRE = '1 hours';
 
     private ?string $queryHash = null;

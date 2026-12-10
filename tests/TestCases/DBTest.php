@@ -1302,6 +1302,29 @@ class DBTest extends TestCase
 
     }
 
+    #[Depends('test_select')]
+    public function test_select_iterator_cache_spans_multiple_chunks(): void {
+        $this->initSqlite();
+        DB::getConnection()->begin();
+        for ($i = 0; $i < 2503; $i++) {
+            DB::insert('table1', ['name' => 'chunk-' . $i, 'age' => $i]);
+        }
+        DB::getConnection()->commit();
+
+        $names = [];
+        foreach (DB::select('table1', '*')->where('[name] LIKE %like~', 'chunk-')->orderBy('age')->fetchIterator(cache: true) as $row) {
+            $names[] = $row->name;
+        }
+        self::assertSame(array_map(static fn (int $i) => 'chunk-' . $i, range(0, 2502)), $names);
+
+        // Second pass reads the cached chunks and must yield the same rows.
+        $cached = [];
+        foreach (DB::select('table1', '*')->where('[name] LIKE %like~', 'chunk-')->orderBy('age')->fetchIterator(cache: true) as $row) {
+            $cached[] = $row->name;
+        }
+        self::assertSame($names, $cached);
+    }
+
     public function test_exists(): void {
         $this->initSqlite();
         DB::insert(

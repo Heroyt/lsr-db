@@ -195,7 +195,7 @@ trait FetchFunctions
         $chunkIndex = 0;
         while (true) {
             $chunk = $this->cache->load(
-                'sql/' . $this->getQueryHash() . '/iterator/' . $chunkIndex . '/' . $class,
+                'sql/' . $this->getQueryHash() . '/iterator/' . $this::ITERATOR_CHUNK_SIZE . '/' . $chunkIndex . '/' . $class,
                 fn () => $this->fetchAll($chunkIndex * $this::ITERATOR_CHUNK_SIZE, $this::ITERATOR_CHUNK_SIZE, false),
                 [
                     Cache::Expire => $this->cacheExpire,
@@ -232,7 +232,7 @@ trait FetchFunctions
         $chunkIndex = 0;
         while (true) {
             $chunk = $this->cache->load(
-                'sql/' . $this->getQueryHash() . '/iterator/' . $chunkIndex,
+                'sql/' . $this->getQueryHash() . '/iterator/' . $this::ITERATOR_CHUNK_SIZE . '/' . $chunkIndex,
                 fn () => $this->fetchAll($chunkIndex * $this::ITERATOR_CHUNK_SIZE, $this::ITERATOR_CHUNK_SIZE, false),
                 [
                     Cache::Expire => $this->cacheExpire,
