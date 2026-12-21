@@ -438,13 +438,18 @@ final class Connection
      */
     public function commit(?string $savepoint = null): void {
         $currentSavepoint = end($this->transactionSavepoints);
-        if (count($this->transactionSavepoints) <= 1) {
-            $this->connection->commit($savepoint);
-        } else {
-            $this->connection->query('RELEASE SAVEPOINT %n', $savepoint ?? $currentSavepoint);
+        try {
+            if (count($this->transactionSavepoints) <= 1) {
+                $this->connection->commit($savepoint);
+            } else {
+                $this->connection->query('RELEASE SAVEPOINT %n', $savepoint ?? $currentSavepoint);
+            }
+        } finally {
+            // A commit that fails (the server already ended the transaction, for example after DDL committed it
+            // implicitly) must not leave the level open: every later begin() would become a savepoint of a
+            // transaction that does not exist.
+            array_pop($this->transactionSavepoints);
         }
-        // A failed commit must not make subsequent work look non-transactional.
-        array_pop($this->transactionSavepoints);
     }
 
     /**
