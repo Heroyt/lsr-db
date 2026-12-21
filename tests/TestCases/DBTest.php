@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace TestCases;
 
 use DateTime;
+use Dibi\Event;
 use Dibi\Result;
 use Dibi\Row;
 use Exception;
@@ -24,6 +25,7 @@ use Lsr\Serializer\Normalizer\DibiRowNormalizer;
 use Nette\Caching\Storages\DevNullStorage;
 use Nette\Caching\Storages\MemoryStorage;
 use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -1323,6 +1325,38 @@ class DBTest extends TestCase
             $cached[] = $row->name;
         }
         self::assertSame($names, $cached);
+    }
+
+    public function test_failed_commit_does_not_leave_the_transaction_open(): void {
+        $this->initPdoSqlite();
+        $connection = DB::getConnection();
+
+        $connection->begin();
+        DB::insert('table1', ['name' => 'committed-by-the-server', 'age' => 1]);
+        // The server ends the transaction behind our back, as MySQL does when DDL runs inside it.
+        $connection->connection->query('COMMIT');
+        try {
+            $connection->commit();
+            self::fail('Committing a transaction the server already ended must fail.');
+        } catch (PDOException) {
+            // expected
+        }
+
+        // The next transaction starts for real instead of becoming a savepoint of the vanished one.
+        $statements = [];
+        $connection->connection->onEvent[] = static function (Event $event) use (&$statements): void {
+            $statements[] = (string) $event->sql;
+        };
+        $connection->begin();
+        DB::insert('table1', ['name' => 'rolled-back', 'age' => 2]);
+        $connection->rollback();
+
+        self::assertSame([], array_filter($statements, static fn (string $sql): bool => stripos($sql, 'SAVEPOINT') !== false));
+
+        self::assertSame(
+            ['committed-by-the-server'],
+            DB::select('table1', 'name')->orderBy('id')->fetchPairs(null, 'name'),
+        );
     }
 
     public function test_exists(): void {
