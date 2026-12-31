@@ -406,28 +406,33 @@ final class Connection
      */
     public function rollback(?string $savepoint = null): void {
         $currentSavepoint = end($this->transactionSavepoints);
+        $outermost = count($this->transactionSavepoints) <= 1;
         try {
-            if (count($this->transactionSavepoints) <= 1) {
+            if ($outermost) {
                 $this->connection->rollback($savepoint);
-                array_pop($this->transactionSavepoints);
                 return;
             }
             $this->connection->query('ROLLBACK TO SAVEPOINT %n', $savepoint ?? $currentSavepoint);
             $this->connection->query('RELEASE SAVEPOINT %n', $savepoint ?? $currentSavepoint);
-            $index = array_search($savepoint ?? $currentSavepoint, $this->transactionSavepoints, true);
-            if ($index !== false) {
-                array_splice($this->transactionSavepoints, $index);
-            }
         } catch (Throwable $exception) {
-            if ($this->isLostConnection($exception)) {
-                if ( ! empty($this->config['autoReconnect']) && count($this->transactionSavepoints) <= 1) {
-                    // PDO can retain inTransaction() after a failed rollback.
-                    // Discard only after unwinding the outermost transaction.
-                    $this->connection->disconnect();
-                }
-                array_pop($this->transactionSavepoints);
+            if ($outermost && ! empty($this->config['autoReconnect']) && $this->isLostConnection($exception)) {
+                // PDO can retain inTransaction() after a failed rollback.
+                // Discard only after unwinding the outermost transaction.
+                $this->connection->disconnect();
             }
             throw $exception;
+        } finally {
+            // As in commit(): a rollback that fails (the server already ended the transaction, on its own or by an
+            // implicit commit) must not leave the level open, or every later begin() becomes a savepoint of a
+            // transaction that does not exist.
+            if ($outermost) {
+                array_pop($this->transactionSavepoints);
+            } else {
+                $index = array_search($savepoint ?? $currentSavepoint, $this->transactionSavepoints, true);
+                if ($index !== false) {
+                    array_splice($this->transactionSavepoints, $index);
+                }
+            }
         }
     }
 
